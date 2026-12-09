@@ -56,6 +56,7 @@ mod constants;
 mod cut_paste;
 mod evaluation;
 mod functions;
+mod host_functions;
 mod implicit_intersection;
 pub mod links;
 mod merged_cells;
@@ -74,6 +75,10 @@ mod test;
 #[cfg(any(test, feature = "mock_time"))]
 pub mod mock_time;
 
+pub use host_functions::HostArgument;
+pub use host_functions::HostFunctionHandler;
+pub use host_functions::HostFunctionResult;
+pub use host_functions::HostValue;
 pub use locale::get_supported_locales;
 pub use merged_cells::MergeStructure;
 pub use model::get_milliseconds_since_epoch;

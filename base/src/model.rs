@@ -35,6 +35,7 @@ use crate::{
 };
 
 use crate::evaluation::{CellKey, Evaluation, FormulaCell, Seen};
+use crate::host_functions::HostFunctionHandler;
 pub(crate) use crate::names::ParsedDefinedName;
 pub use crate::names::{DefinedNameEntry, NamedFunctionCheck, NamedFunctionEntry};
 use crate::{cf_types::CfCellResult, tz::Tz};
@@ -220,6 +221,9 @@ pub struct Model<'a> {
     /// (`parse_formulas`), extended when a formula is added. See
     /// `shared_formula_index`.
     pub(crate) shared_formula_lookup: Vec<SharedFormulaLookup>,
+    /// The handler of the calls to host functions, if the embedding program
+    /// set one. Runtime state, never saved. See `host_functions.rs`.
+    pub(crate) host_function_handler: Option<HostFunctionHandler>,
 }
 
 /// Formula text to index in `Worksheet::shared_formulas`, for one sheet.
@@ -810,13 +814,7 @@ impl<'a> Model<'a> {
                     // Not bound by LET: a named function
                     match self.named_function_lambda(name, Some(cell.sheet)) {
                         Some(lambda) => lambda,
-                        None => {
-                            return CalcResult::new_error(
-                                Error::NAME,
-                                cell,
-                                format!("Invalid function: {name}"),
-                            )
-                        }
+                        None => return self.evaluate_host_function(name, args, cell),
                     }
                 };
                 self.call_lambda(lambda_result, args, cell)
@@ -1894,6 +1892,7 @@ impl<'a> Model<'a> {
             evaluation: Evaluation::default(),
             cf_cache: HashMap::new(),
             links: HashMap::new(),
+            host_function_handler: None,
         };
 
         model.parse_formulas();
