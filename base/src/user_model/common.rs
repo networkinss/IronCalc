@@ -5,6 +5,7 @@ use std::{collections::HashMap, fmt::Debug};
 
 use serde::{Deserialize, Serialize};
 
+use crate::host_functions::HostFunctionHandler;
 use crate::{
     cf_types::ExtendedStyle,
     constants::{LAST_COLUMN, LAST_ROW},
@@ -399,6 +400,16 @@ impl<'a> UserModel<'a> {
     /// * [UserModel::pause_evaluation]
     pub fn evaluate(&mut self) {
         self.model.evaluate()
+    }
+
+    /// Sets the handler of the calls to host functions, or removes it with
+    /// `None`. The cells that call a host function are not evaluated again
+    /// until the next evaluation.
+    ///
+    /// See also:
+    /// * [Model::set_host_function_handler]
+    pub fn set_host_function_handler(&mut self, handler: Option<HostFunctionHandler>) {
+        self.model.set_host_function_handler(handler)
     }
 
     /// Returns the list of pending diffs and removes them from the queue
