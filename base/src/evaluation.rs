@@ -408,6 +408,10 @@ pub(crate) struct Evaluation {
     pub(crate) record_reads: bool,
     /// Number of restarts the last `evaluate()` needed. For tests and tuning.
     pub(crate) restarts_in_last_evaluation: u32,
+    /// Set by `Model::evaluate_cells`: the only formula cells this evaluation
+    /// computes. Any other formula cell reads as its stored value. `None`
+    /// for a full evaluation.
+    pub(crate) only: Option<HashSet<CellKey, KeyBuild>>,
     /// Number of formulas running right now, that is the depth of the
     /// recursion. It can be smaller than `stack.len()`: see `unwinding`.
     pub(crate) depth: usize,
@@ -471,6 +475,7 @@ impl Default for Evaluation {
             in_pass: false,
             record_reads: false,
             restarts_in_last_evaluation: 0,
+            only: None,
             depth: 0,
             max_depth: default_max_depth(),
             max_stack: DEFAULT_MAX_STACK,
@@ -517,11 +522,44 @@ impl<'a> Model<'a> {
     /// `#CIRC!` and keeps no spill cells: its stale cells are dropped when it
     /// is marked, so there is nothing of it to read or to contradict.
     pub fn evaluate(&mut self) {
+        self.evaluate_formulas(None);
+    }
+
+    /// Evaluates only the formula cells in `cells`, given as
+    /// `(sheet, row, column)`, instead of every formula in the workbook.
+    ///
+    /// * A formula cell that is not on the list is not recalculated: whoever
+    ///   reads it gets the value stored in it. That includes a spill whose
+    ///   anchor is not on the list. A formula entered since the last
+    ///   evaluation has no value yet, so it has to be on the list.
+    /// * A listed cell that reads another listed cell gets that cell's new
+    ///   value: the recursion evaluates it first. The order of `cells` does
+    ///   not matter, nor do duplicates.
+    /// * Cycles among listed cells give `#CIRC!`. A cycle that runs through an
+    ///   unlisted cell is not seen: that cell is read as stored.
+    /// * A listed formula that spills writes its spill range as in
+    ///   [Model::evaluate]; so do restarts and the unwinding of deep chains.
+    /// * Volatile functions are recalculated in the listed cells only.
+    /// * Entries that are not formula cells (constants, empty cells, spill
+    ///   cells) or lie outside the workbook are ignored.
+    ///
+    /// With every formula cell on the list this is [Model::evaluate]. Listing
+    /// the cells that depend, directly or not, on what changed gives the same
+    /// workbook as a full evaluation, at the cost of those cells only.
+    pub fn evaluate_cells(&mut self, cells: &[(u32, i32, i32)]) {
+        self.evaluate_formulas(Some(cells.iter().copied().collect()));
+    }
+
+    fn evaluate_formulas(&mut self, only: Option<HashSet<CellKey, KeyBuild>>) {
         let Survey {
-            formulas,
+            mut formulas,
             dynamic_anchors,
             dynamic_spills,
         } = self.survey();
+        if let Some(only) = &only {
+            formulas.retain(|position| only.contains(&key(*position)));
+        }
+        self.evaluation.only = only;
         self.sync_anchor_order(dynamic_anchors);
         // Every pass starts from the same sheet: what an abandoned pass wrote
         // is undone. This is what makes a pass a function of the anchor order.
@@ -549,6 +587,7 @@ impl<'a> Model<'a> {
             self.restore_dynamic_spills(&spills_before);
         }
         self.evaluation.restarts_in_last_evaluation = log.restarts;
+        self.evaluation.only = None;
         self.evaluate_conditional_formatting();
     }
 
@@ -807,6 +846,10 @@ impl<'a> Model<'a> {
             self.record_seen(cell_reference, Seen::Empty);
             return CalcResult::EmptyCell;
         };
+        if self.is_frozen(key(anchor_reference)) {
+            // The anchor is not recomputed: its spill cells are what it wrote.
+            return self.stored_value(cell_reference);
+        }
         let anchor_state = self.evaluation.cells.get(&key(anchor_reference)).copied();
         match (kind, anchor_state) {
             // Written by the anchor in this pass.
@@ -847,12 +890,24 @@ impl<'a> Model<'a> {
         }
     }
 
+    /// Whether the formula cell at `key` is left out of this evaluation (see
+    /// `Model::evaluate_cells`) and so keeps its stored value.
+    fn is_frozen(&self, key: CellKey) -> bool {
+        self.evaluation
+            .only
+            .as_ref()
+            .is_some_and(|only| !only.contains(&key))
+    }
+
     fn evaluate_formula_cell(
         &mut self,
         cell_reference: CellReferenceIndex,
         cell: FormulaCell,
     ) -> CalcResult {
         let key = key(cell_reference);
+        if self.is_frozen(key) {
+            return self.stored_value(cell_reference);
+        }
         match self.evaluation.cells.get(&key) {
             Some(CellState::Evaluating) => {
                 self.mark_cycle(cell_reference);
