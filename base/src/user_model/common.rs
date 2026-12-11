@@ -401,6 +401,14 @@ impl<'a> UserModel<'a> {
         self.model.evaluate()
     }
 
+    /// Evaluates only the given formula cells, `(sheet, row, column)`
+    ///
+    /// See also:
+    /// * [Model::evaluate_cells]
+    pub fn evaluate_cells(&mut self, cells: &[(u32, i32, i32)]) {
+        self.model.evaluate_cells(cells)
+    }
+
     /// Returns the list of pending diffs and removes them from the queue
     ///
     /// This is used together with [apply_external_diffs](UserModel::apply_external_diffs) to keep two remote models

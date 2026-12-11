@@ -1,5 +1,6 @@
 pub(crate) mod oracle;
 mod test_bug_hunt;
+mod test_evaluate_cells;
 mod test_evaluation_order;
 mod test_history_independence;
 mod test_known_gaps;
